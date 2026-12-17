@@ -1,0 +1,69 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: employee-ms-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: employee_ms
+      MYSQL_USER: employee_app
+      MYSQL_PASSWORD: employee123
+    ports:
+      - "3307:3306"
+    volumes:
+      - employee_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ml-service:
+    build:
+      context: ../ML/hr_ml_project
+      dockerfile: Dockerfile
+    container_name: employee-ms-ml
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    environment:
+      OLLAMA_HOST: http://host.docker.internal:11434
+      OLLAMA_MODEL: llama3.2
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: employee-ms-backend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/employee_ms?createDatabaseIfNotExist=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: employee_app
+      SPRING_DATASOURCE_PASSWORD: employee123
+      DB_URL: jdbc:mysql://mysql:3306/employee_ms?createDatabaseIfNotExist=true&serverTimezone=UTC
+      DB_USERNAME: employee_app
+      DB_PASSWORD: employee123
+      ML_SERVICE_URL: http://ml-service:8001
+    depends_on:
+      mysql:
+        condition: service_healthy
+      ml-service:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
+    container_name: employee-ms-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  employee_mysql_data:
